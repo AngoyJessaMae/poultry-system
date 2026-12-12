@@ -14,17 +14,31 @@ class StationFeedingService
     {
         $config = $station->feedingConfig;
         if ($config) {
+            $method = $config->method;
+            $times = array_values(array_filter($config->schedule_times ?? []));
+
+            // Older station configuration rows may contain the method but no
+            // saved times. Keep those stations usable by applying the normal
+            // defaults instead of silently returning zero sessions.
+            if ($method === 'unlimited') {
+                $times = [];
+            } elseif ($times === []) {
+                $times = $this->defaultTimesFor($method);
+            }
+
             return [
-                'method' => $config->method,
-                'times' => array_values($config->schedule_times ?? []),
+                'method' => $method,
+                'times' => $times,
             ];
         }
 
-        return match (strtoupper((string) $station->station_code)) {
-            'S1' => ['method' => 'unlimited', 'times' => []],
-            'S2' => ['method' => 'four_times_daily', 'times' => ['07:00', '11:00', '15:00', '19:00']],
-            default => ['method' => 'twice_daily', 'times' => []],
+        $method = match (strtoupper((string) $station->station_code)) {
+            'S1' => 'unlimited',
+            'S2' => 'four_times_daily',
+            default => 'twice_daily',
         };
+
+        return ['method' => $method, 'times' => $this->defaultTimesFor($method)];
     }
 
     public function schedulesFor(Batch $batch, Carbon $date): Collection
@@ -61,5 +75,14 @@ class StationFeedingService
                 'status' => $completed ? 'completed' : 'pending',
             ];
         });
+    }
+
+    private function defaultTimesFor(string $method): array
+    {
+        return match ($method) {
+            'four_times_daily' => ['07:00', '11:00', '15:00', '19:00'],
+            'twice_daily' => ['07:00', '19:00'],
+            default => [],
+        };
     }
 }

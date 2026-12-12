@@ -119,6 +119,19 @@ class Phase3FeedingManagementTest extends TestCase
         $this->assertSame(['08:15', '18:30'], FeedingLog::orderBy('scheduled_at')->pluck('scheduled_at')->map(fn ($value) => $value->format('H:i'))->all());
     }
 
+    public function test_s3_with_an_empty_legacy_schedule_still_shows_default_sessions(): void
+    {
+        $station = $this->station('S3', 'Finishing Station');
+        StationFeedingConfig::create(['station_id' => $station->id, 'method' => 'twice_daily', 'schedule_times' => []]);
+        $batch = $this->batch($station, 'B-LEGACY-S3');
+
+        $schedules = app(\App\Services\StationFeedingService::class)
+            ->schedulesFor($batch, Carbon::parse('2026-12-12'));
+
+        $this->assertCount(2, $schedules);
+        $this->assertSame(['07:00', '19:00'], $schedules->pluck('scheduled_at')->map(fn ($value) => $value->format('H:i'))->all());
+    }
+
     public function test_feeding_history_keeps_station_snapshot_after_batch_transfer(): void
     {
         $worker = $this->worker();
