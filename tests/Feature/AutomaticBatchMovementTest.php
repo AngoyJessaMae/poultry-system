@@ -57,4 +57,22 @@ class AutomaticBatchMovementTest extends TestCase
         $this->assertSame($s1->id, $batch->fresh()->station_id);
         $this->assertDatabaseMissing('batch_movements', ['batch_id' => $batch->id]);
     }
+
+    public function test_s1_batch_moves_after_the_seven_day_feeding_window(): void
+    {
+        $creator = \App\Models\User::factory()->create(['role' => 'worker']);
+        $s1 = Station::create(['station_code' => 'S1', 'name' => 'Starter', 'capacity' => 500, 'min_age_days' => 1, 'max_age_days' => 10]);
+        $s2 = Station::create(['station_code' => 'S2', 'name' => 'Grower', 'capacity' => 500, 'min_age_days' => 11, 'max_age_days' => 20]);
+        $batch = Batch::create([
+            'batch_code' => 'S1-WINDOW-MOVE', 'station_id' => $s1->id, 'created_by' => $creator->id,
+            'arrival_date' => '2026-12-15', 'initial_quantity' => 100, 'current_quantity' => 100,
+            'initial_weight_grams' => 45, 'feeding_method' => 'unlimited', 'status' => 'active',
+        ]);
+
+        $this->artisan('batches:auto-move', ['--date' => '2026-12-22'])->assertExitCode(0);
+        $this->assertSame($s1->id, $batch->fresh()->station_id);
+
+        $this->artisan('batches:auto-move', ['--date' => '2026-12-23'])->assertExitCode(0);
+        $this->assertSame($s2->id, $batch->fresh()->station_id);
+    }
 }

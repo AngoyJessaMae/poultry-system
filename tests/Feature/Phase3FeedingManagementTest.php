@@ -80,6 +80,7 @@ class Phase3FeedingManagementTest extends TestCase
         $station = $this->station('S2', 'Growing Station');
         StationFeedingConfig::create(['station_id' => $station->id, 'method' => 'four_times_daily', 'schedule_times' => ['07:00', '11:00', '15:00', '19:00']]);
         $batch = $this->batch($station);
+        $batch->update(['arrival_date' => '2026-11-01']);
 
         $this->assertCount(4, app(\App\Services\StationFeedingService::class)->schedulesFor($batch, Carbon::parse('2026-11-14')));
         $payload = ['feed_type' => 'Booster', 'quantity' => 5, 'unit' => 'kg', 'scheduled_at' => '2026-11-14 07:00:00'];
@@ -124,12 +125,37 @@ class Phase3FeedingManagementTest extends TestCase
         $station = $this->station('S3', 'Finishing Station');
         StationFeedingConfig::create(['station_id' => $station->id, 'method' => 'twice_daily', 'schedule_times' => []]);
         $batch = $this->batch($station, 'B-LEGACY-S3');
+        $batch->update(['arrival_date' => '2026-11-01']);
 
         $schedules = app(\App\Services\StationFeedingService::class)
-            ->schedulesFor($batch, Carbon::parse('2026-12-12'));
+            ->schedulesFor($batch, Carbon::parse('2026-11-30'));
 
         $this->assertCount(2, $schedules);
         $this->assertSame(['07:00', '19:00'], $schedules->pluck('scheduled_at')->map(fn ($value) => $value->format('H:i'))->all());
+    }
+
+    public function test_s1_feeding_is_available_through_seven_days_after_arrival_only(): void
+    {
+        $station = $this->station('S1', 'Chick Station');
+        $batch = $this->batch($station, 'B-S1-WINDOW');
+        $batch->update(['arrival_date' => '2026-12-15']);
+
+        $service = app(\App\Services\StationFeedingService::class);
+        $this->assertCount(1, $service->schedulesFor($batch, Carbon::parse('2026-12-22')));
+        $this->assertCount(0, $service->schedulesFor($batch, Carbon::parse('2026-12-23')));
+    }
+
+    public function test_direct_s3_batch_has_feeding_sessions_from_arrival_date(): void
+    {
+        $station = $this->station('S3', 'Finishing Station');
+        StationFeedingConfig::create(['station_id' => $station->id, 'method' => 'twice_daily', 'schedule_times' => ['07:00', '19:00']]);
+        $batch = $this->batch($station, 'B-DIRECT-S3');
+        $batch->update(['arrival_date' => '2026-12-15']);
+
+        $schedules = app(\App\Services\StationFeedingService::class)
+            ->schedulesFor($batch, Carbon::parse('2026-12-15'));
+
+        $this->assertCount(2, $schedules);
     }
 
     public function test_feeding_history_keeps_station_snapshot_after_batch_transfer(): void

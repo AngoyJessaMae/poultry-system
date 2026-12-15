@@ -44,6 +44,20 @@ class StationFeedingService
     public function schedulesFor(Batch $batch, Carbon $date): Collection
     {
         $station = $batch->station;
+        $maxOffset = Station::feedingMaxOffsetForCode($station->station_code);
+        if ($maxOffset !== null) {
+            $latestMovement = $batch->movements()
+                ->where('to_station_id', $station->id)
+                ->latest('moved_at')
+                ->first();
+            $stationStart = $latestMovement?->moved_at?->copy()->startOfDay()
+                ?? $batch->arrival_date->copy()->startOfDay();
+            $elapsedDays = $stationStart->diffInDays($date->copy()->startOfDay());
+            if ($date->copy()->startOfDay()->lt($stationStart) || $elapsedDays > $maxOffset) {
+                return collect();
+            }
+        }
+
         $config = $this->configFor($station);
 
         if ($config['method'] === 'unlimited') {

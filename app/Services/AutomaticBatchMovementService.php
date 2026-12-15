@@ -36,14 +36,29 @@ class AutomaticBatchMovementService
                         return null;
                     }
 
-                    $age = max(1, $lockedBatch->arrival_date->copy()->startOfDay()->diffInDays($date) + 1);
-                    $destination = Station::query()
-                        ->where('id', '!=', $lockedBatch->station_id)
-                        ->where('min_age_days', '<=', $age)
-                        ->where('max_age_days', '>=', $age)
-                        ->orderBy('min_age_days')
-                        ->lockForUpdate()
-                        ->first();
+                    $elapsedDays = $lockedBatch->arrival_date->copy()->startOfDay()->diffInDays($date);
+                    $targetCode = Station::feedingStationCodeForElapsedDays($elapsedDays);
+                    $currentCode = strtoupper((string) $lockedBatch->station->station_code);
+                    $stationOrder = array_flip(Station::ALLOWED_CODES);
+                    if (array_key_exists($currentCode, $stationOrder)) {
+                        if ($targetCode === null || $stationOrder[$targetCode] <= $stationOrder[$currentCode]) {
+                            return null;
+                        }
+                    }
+                    $destinationQuery = Station::query()->where('id', '!=', $lockedBatch->station_id);
+
+                    if ($targetCode) {
+                        $destinationQuery->where('station_code', $targetCode);
+                    } else {
+                        // Preserve age-range behavior for legacy/custom stations.
+                        $age = max(1, $elapsedDays + 1);
+                        $destinationQuery
+                            ->where('min_age_days', '<=', $age)
+                            ->where('max_age_days', '>=', $age)
+                            ->orderBy('min_age_days');
+                    }
+
+                    $destination = $destinationQuery->lockForUpdate()->first();
 
                     if (! $destination) {
                         return null;

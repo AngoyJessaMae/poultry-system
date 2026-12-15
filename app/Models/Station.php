@@ -19,6 +19,44 @@ class Station extends Model
         'S3' => 'Finisher',
     ];
 
+    /**
+     * Feeding windows are expressed as elapsed days from the batch arrival date.
+     * The first window intentionally includes arrival day through day 7 so a
+     * batch created on Dec 15 remains visible through Dec 22.
+     */
+    public const FEEDING_WINDOWS = [
+        'S1' => [0, 7],
+        'S2' => [8, 28],
+        'S3' => [29, 58],
+    ];
+
+    public const FEEDING_MAX_OFFSETS = [
+        'S1' => 7,
+        'S2' => 20,
+        'S3' => 29,
+    ];
+
+    public static function feedingMaxOffsetForCode(?string $stationCode): ?int
+    {
+        return self::FEEDING_MAX_OFFSETS[strtoupper((string) $stationCode)] ?? null;
+    }
+
+    public static function feedingWindowForCode(?string $stationCode): ?array
+    {
+        return self::FEEDING_WINDOWS[strtoupper((string) $stationCode)] ?? null;
+    }
+
+    public static function feedingStationCodeForElapsedDays(int $elapsedDays): ?string
+    {
+        foreach (self::FEEDING_WINDOWS as $code => [$start, $end]) {
+            if ($elapsedDays >= $start && $elapsedDays <= $end) {
+                return $code;
+            }
+        }
+
+        return null;
+    }
+
     protected $fillable = [
         'station_code',
         'name',
