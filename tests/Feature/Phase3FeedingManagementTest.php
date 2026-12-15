@@ -182,6 +182,27 @@ class Phase3FeedingManagementTest extends TestCase
         $this->assertSame(['08:00', '18:00'], $station->fresh()->feedingConfig->schedule_times);
     }
 
+    public function test_manager_can_switch_from_four_times_daily_to_twice_daily(): void
+    {
+        $station = $this->station('S3', 'Finishing Station');
+        StationFeedingConfig::create([
+            'station_id' => $station->id,
+            'method' => 'four_times_daily',
+            'schedule_times' => ['06:00', '10:00', '14:00', '18:00'],
+        ]);
+
+        $this->actingAs($this->manager())
+            ->put(route('manager.stations.feeding-config.update', $station), [
+                'method' => 'twice_daily',
+                'schedule_times' => ['07:00', '19:00', '', ''],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('twice_daily', $station->fresh()->feedingConfig->method);
+        $this->assertSame(['07:00', '19:00'], $station->fresh()->feedingConfig->schedule_times);
+    }
+
     public function test_workers_cannot_edit_or_delete_historical_feeding_quantity(): void
     {
         $worker = $this->worker();

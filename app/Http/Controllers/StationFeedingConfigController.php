@@ -24,7 +24,7 @@ class StationFeedingConfigController extends Controller
         $data = $request->validate([
             'method' => ['required', 'in:unlimited,four_times_daily,twice_daily'],
             'schedule_times' => ['nullable', 'array'],
-            'schedule_times.*' => ['date_format:H:i'],
+            'schedule_times.*' => ['nullable', 'date_format:H:i'],
         ]);
 
         $times = array_values(array_filter($data['schedule_times'] ?? []));
