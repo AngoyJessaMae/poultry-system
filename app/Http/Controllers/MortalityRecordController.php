@@ -5,8 +5,13 @@ namespace App\Http\Controllers;
 use App\Helpers\ActivityLogger;
 use App\Http\Requests\StoreMortalityRecordRequest;
 use App\Models\MortalityRecord;
+use App\Models\ManagementRequest;
+use App\Models\User;
+use App\Notifications\ManagementRequestSubmitted;
+use App\Services\MortalityRecordService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 use App\Models\Batch;
 
@@ -38,33 +43,29 @@ class MortalityRecordController extends Controller
 
         $data = $request->validated();
 
+        if (auth()->user()->isWorker()) {
+            $batch = Batch::findOrFail($data['batch_id']);
+            if ($batch->status !== 'active' || $batch->current_quantity < $data['count']) {
+                return back()->withErrors(['count' => 'Mortality count cannot be greater than the current active batch quantity.'])->withInput();
+            }
+
+            $data['batch_code'] = $batch->batch_code;
+            $managementRequest = ManagementRequest::create([
+                'request_type' => 'mortality',
+                'request_key' => Str::uuid()->toString(),
+                'requested_by' => auth()->id(),
+                'status' => 'pending',
+                'payload' => $data,
+            ]);
+            User::where('role', 'manager')->get()->each(fn (User $manager) => $manager->notify(new ManagementRequestSubmitted($managementRequest)));
+            ActivityLogger::logActivity(auth()->user(), 'submit-management-request', "Submitted mortality request #{$managementRequest->id} for batch {$batch->batch_code}");
+
+            return redirect()->route('worker.management-requests.index')->with('success', 'Mortality record submitted for manager approval.');
+        }
+
         try {
-            DB::transaction(function () use ($request, $data, &$batch) {
-                $batch = Batch::lockForUpdate()->findOrFail($data['batch_id']);
-                if ($batch->current_quantity < $data['count']) {
-                    throw new \RuntimeException('Mortality count cannot be greater than the current batch quantity.');
-                }
-                $data = $request->validated();
-                $data['user_id'] = auth()->id();
-                $data['station_id'] = $batch->station_id;
-                $mortalityRecord = MortalityRecord::create($data);
-
-                // The MortalityRecordObserver handles decrementing the batch quantity.
-
-                // Check for high mortality rate
-                $totalMortalities = $batch->mortalityRecords()->sum('count');
-                $mortalityRate = ($totalMortalities / $batch->initial_quantity) * 100;
-
-                if ($mortalityRate > 10) {
-                    $batch->update([
-                        'is_below_expected' => true,
-                        'below_expected_reason' => 'High Mortality Rate',
-                    ]);
-                }
-            
-                // Log the activity
-                ActivityLogger::logActivity(auth()->user(), 'create-mortality-record', "Created mortality record #{$mortalityRecord->id} for batch {$batch->name} with {$data['count']} chickens affected");
-            });
+            $mortalityRecord = app(MortalityRecordService::class)->createApprovedRecord($data, auth()->id());
+            ActivityLogger::logActivity(auth()->user(), 'create-mortality-record', "Created mortality record #{$mortalityRecord->id} for batch {$mortalityRecord->batch->name} with {$data['count']} chickens affected");
         } catch (\RuntimeException $exception) {
             return back()->withErrors(['count' => $exception->getMessage()])->withInput();
         }

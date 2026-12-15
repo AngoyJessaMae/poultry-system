@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Batch;
 use App\Models\BatchMovement;
+use App\Models\ManagementRequest;
 use App\Models\MortalityRecord;
 use App\Models\QuantityAdjustment;
 use App\Models\Station;
@@ -64,7 +65,7 @@ class Phase1QuantityManagementTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_mortality_decreases_quantity_once(): void
+    public function test_approved_mortality_decreases_quantity_once(): void
     {
         [$worker, $batch] = $this->batchFor('worker', 100);
 
@@ -74,6 +75,15 @@ class Phase1QuantityManagementTest extends TestCase
                 'mortality_date' => now()->toDateString(),
                 'count' => 7,
             ])
+            ->assertRedirect();
+
+        $this->assertSame(100, $batch->fresh()->current_quantity);
+        $this->assertDatabaseCount('mortality_records', 0);
+
+        $manager = User::factory()->create(['role' => 'manager']);
+        $request = ManagementRequest::where('request_type', 'mortality')->firstOrFail();
+        $this->actingAs($manager)
+            ->post(route('manager.management-requests.approve', $request))
             ->assertRedirect();
 
         $this->assertSame(93, $batch->fresh()->current_quantity);

@@ -6,6 +6,7 @@ use App\Helpers\ActivityLogger;
 use App\Models\Batch;
 use App\Models\ManagementRequest;
 use App\Models\Station;
+use App\Services\MortalityRecordService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -36,8 +37,11 @@ class ManagementRequestController extends Controller
             $payload = $request->payload;
             if ($request->request_type === 'station') {
                 $this->approveStation($payload);
-            } else {
+            } elseif ($request->request_type === 'batch') {
                 $this->approveBatch($payload, $request->requested_by);
+            } else {
+                $record = app(MortalityRecordService::class)->createApprovedRecord($payload, $request->requested_by);
+                ActivityLogger::logActivity(auth()->user(), 'approve-mortality-record', "Approved mortality record #{$record->id} for batch {$record->batch->batch_code}");
             }
 
             $request->update([
